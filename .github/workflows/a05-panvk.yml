@@ -1,0 +1,98 @@
+name: A05 Mali-G52 PanVK driver
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "patches/**"
+      - ".github/workflows/a05-panvk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-panvk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out A05 patch layer
+        uses: actions/checkout@v4
+
+      - name: Check out upstream iDroid
+        uses: actions/checkout@v4
+        with:
+          repository: tiann/iDroid
+          ref: main
+          path: upstream
+
+      - name: Apply A05 low-memory patch
+        run: |
+          git -C upstream apply --check "$GITHUB_WORKSPACE/patches/a05-low-memory-fwprep.patch"
+          git -C upstream apply "$GITHUB_WORKSPACE/patches/a05-low-memory-fwprep.patch"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build bison flex glslang-tools \
+            pkg-config patch spirv-tools clang-20 llvm-20-dev libclang-20-dev \
+            libclc-20-dev libllvmspirvlib-20-dev python3-pip unzip curl
+
+      - name: Install Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+      - name: Pin LLVM 20
+        run: |
+          LLVM_CONFIG="$(command -v llvm-config-20 || echo /usr/lib/llvm-20/bin/llvm-config)"
+          test -x "$LLVM_CONFIG"
+          sudo ln -sf "$LLVM_CONFIG" /usr/local/bin/llvm-config
+
+      - name: Install Python build tools
+        run: |
+          python3 -m pip install --user --break-system-packages meson mako packaging pyyaml
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch upstream GPU sources
+        working-directory: upstream
+        run: scripts/gpu-sources.sh libadrenotools mesa
+
+      - name: Download and verify experimental Mali-G52 PanVK
+        run: |
+          curl -fL --retry 3 \
+            https://github.com/LukeValen/panvk-mali-g52/releases/download/v0.0.1-alpha/panvk-g52-v0.0.1-alpha.zip \
+            -o "$RUNNER_TEMP/panvk-g52.zip"
+          echo "cc7edb35813b3bd6f8a9b540252e757398aba61931a8a4da9fac5b7658ac33e0  $RUNNER_TEMP/panvk-g52.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/panvk-g52"
+          unzip -q "$RUNNER_TEMP/panvk-g52.zip" -d "$RUNNER_TEMP/panvk-g52"
+          PANVK_FILE="$(find "$RUNNER_TEMP/panvk-g52" -type f -name libvulkan_panfrost.so -print -quit)"
+          PANVK_NOTICE="$(find "$RUNNER_TEMP/panvk-g52" -type f \( -iname NOTICE.txt -o -iname LICENSES.txt \) -print -quit)"
+          test -s "$PANVK_FILE"
+          test -s "$PANVK_NOTICE"
+          echo "PANVK_FILE=$PANVK_FILE" >> "$GITHUB_ENV"
+          echo "PANVK_NOTICE=$PANVK_NOTICE" >> "$GITHUB_ENV"
+
+      - name: Build iDroid Vulkan adapter, Turnip and Mali-G52 PanVK
+        working-directory: upstream
+        env:
+          PANVK: ${{ env.PANVK_FILE }}
+          PANVK_NOTICES: ${{ env.PANVK_NOTICE }}
+        run: scripts/build-gpu.sh driver
+
+      - name: Verify ARM64 driver payload
+        working-directory: upstream
+        run: |
+          file build/gpu/driver/libvulkan_panfrost.so
+          readelf -h build/gpu/driver/libvulkan_panfrost.so | grep -q 'AArch64'
+          test -s build/gpu/driver/libidroid_vulkan.so
+          test -s build/gpu/driver/libvulkan_freedreno.so
+          test -s build/gpu/driver/LICENSES.txt
+          mkdir -p out
+          cp build/gpu/driver/*.so build/gpu/driver/LICENSES.txt out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a05-mali-g52-panvk-driver-experimental
+          path: out/*
+          if-no-files-found: error
+          retention-days: 14
