@@ -42,7 +42,7 @@ diff --git a/tools/fwprep/image_workers_test.go b/tools/fwprep/image_workers_tes
 new file mode 100644
 --- /dev/null
 +++ b/tools/fwprep/image_workers_test.go
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,32 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +
 +package main
