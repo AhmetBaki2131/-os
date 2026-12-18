@@ -1,0 +1,27 @@
+diff --git a/app/src/dev/idroid/panel/Kernel.java b/app/src/dev/idroid/panel/Kernel.java
+--- a/app/src/dev/idroid/panel/Kernel.java
++++ b/app/src/dev/idroid/panel/Kernel.java
+@@ -1,6 +1,7 @@
+ package dev.idroid.panel;
+ 
++import android.app.ActivityManager;
+ import android.content.Context;
+ import android.system.ErrnoException;
+ import android.system.Os;
+@@ -159,8 +160,17 @@
+         PhoneDisplay display = null, lighter = null;
+         String macPanelSpec = null;
+         if (device == Device.PHONE) {
++            // Keep the framebuffer and GPU host smaller on phones with 5 GiB RAM or less.
++            // At 720p, Auto@2 fits the panel instead of rendering a 1170x2532 buffer.
++            ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
++            c.getSystemService(ActivityManager.class).getMemoryInfo(memory);
++            boolean lowMemoryPhone = memory.totalMem <= 5L * 1024 * 1024 * 1024;
+             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
+-            int quality = prefs.getInt(PhoneDisplay.SCALE, 3);
+-            int points = prefs.getInt(PhoneDisplay.WIDTH, 390);
++            int quality = lowMemoryPhone ? 2 : prefs.getInt(PhoneDisplay.SCALE, 3);
++            int points = lowMemoryPhone ? PhoneDisplay.AUTO : prefs.getInt(PhoneDisplay.WIDTH, 390);
+             try {
+                 display = Device.phoneDisplay(c, points, quality).effective(extra);
+                 // Drawn on the CPU, every pixel is the processor's to draw and the link's to
