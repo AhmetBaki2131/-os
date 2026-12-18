@@ -151,12 +151,31 @@ jobs:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
         run: |
           mkdir -p build
-          if [ -n "$KEYSTORE" ]; then
-            echo "$KEYSTORE" | base64 --decode > build/debug.keystore
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::ANDROID_KEYSTORE is missing. Refusing to create a one-run signing key because it cannot update an installed APK."; exit 1
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::ANDROID_KEYSTORE is empty or unavailable."; exit 1
           fi
+          # Accept standard or URL-safe Base64, including wrapped lines and surrounding quotes.
+          # The secret must still represent the EXISTING keystore; never generate a replacement.
+          python3 - <<'PY'
+          import base64, os, re, sys
+          value = os.environ["KEYSTORE"].strip()
+          if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+              value = value[1:-1]
+          value = re.sub(r"\\s+", "", value)
+          value = value.replace("-", "+").replace("_", "/")
+          value += "=" * ((4 - len(value) % 4) % 4)
+          try:
+              data = base64.b64decode(value, validate=True)
+          except Exception:
+              print("::error::ANDROID_KEYSTORE must contain the existing keystore encoded as standard or URL-safe Base64. Remove labels/commands and save only the encoded content.")
+              sys.exit(1)
+          if not data:
+              print("::error::ANDROID_KEYSTORE decoded to an empty file.")
+              sys.exit(1)
+          with open("build/debug.keystore", "wb") as f:
+              f.write(data)
+          PY
+          echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Toolchains
         run: |
