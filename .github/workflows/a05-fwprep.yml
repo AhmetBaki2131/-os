@@ -48,11 +48,11 @@ jobs:
           CGO_ENABLED: "1"
         run: ./with-apfs.sh test ./...
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android NDK
-        run: sdkmanager "ndk;29.0.14206865"
+        run: |
+          sdkmanager --install "ndk;29.0.14206865"
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          test -d "$ANDROID_HOME/ndk/29.0.14206865"
 
       - name: Build Android ARM64 fwprep
         working-directory: upstream
