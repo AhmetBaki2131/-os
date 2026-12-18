@@ -48,6 +48,9 @@ jobs:
           CGO_ENABLED: "1"
         run: ./with-apfs.sh test ./...
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install Android NDK
         run: |
           sdkmanager --install "ndk;29.0.14206865"
