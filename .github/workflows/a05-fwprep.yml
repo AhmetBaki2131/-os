@@ -28,8 +28,8 @@ jobs:
 
       - name: Apply A05 low-memory patch
         run: |
-          git -C upstream apply --check "$GITHUB_WORKSPACE/patches/a05-low-memory-fwprep.patch"
-          git -C upstream apply "$GITHUB_WORKSPACE/patches/a05-low-memory-fwprep.patch"
+          git -C upstream apply --recount --check "$GITHUB_WORKSPACE/patches/a05-low-memory-fwprep.patch"
+          git -C upstream apply --recount "$GITHUB_WORKSPACE/patches/a05-low-memory-fwprep.patch"
 
       - name: Install native build dependencies
         run: |
