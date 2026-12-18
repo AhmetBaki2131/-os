@@ -69,14 +69,12 @@ jobs:
           PANVK_NOTICE="$(find "$RUNNER_TEMP/panvk-g52" -type f \( -iname NOTICE.txt -o -iname LICENSES.txt \) -print -quit)"
           test -s "$PANVK_FILE"
           test -s "$PANVK_NOTICE"
-          echo "PANVK_FILE=$PANVK_FILE" >> "$GITHUB_ENV"
-          echo "PANVK_NOTICE=$PANVK_NOTICE" >> "$GITHUB_ENV"
 
       - name: Build iDroid Vulkan adapter, Turnip and Mali-G52 PanVK
         working-directory: upstream
         run: |
           PANVK_FILE="$(find "$RUNNER_TEMP/panvk-g52" -type f -name libvulkan_panfrost.so -print -quit)"
-          PANVK_NOTICE="$(find "$RUNNER_TEMP/panvk-g52" -type f \\( -iname NOTICE.txt -o -iname LICENSES.txt \\) -print -quit)"
+          PANVK_NOTICE="$(find "$RUNNER_TEMP/panvk-g52" -type f -iname NOTICE.txt -print -quit)"
           test -s "$PANVK_FILE"
           test -s "$PANVK_NOTICE"
           PANVK="$PANVK_FILE" PANVK_NOTICES="$PANVK_NOTICE" scripts/build-gpu.sh driver
