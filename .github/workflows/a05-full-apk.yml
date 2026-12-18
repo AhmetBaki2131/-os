@@ -199,11 +199,11 @@ jobs:
 
       - name: Apply A05 low-memory firmware preparation patch
         run: |
-          # iDroid's fwprep still uses the pre-v1.0.28 go-apfs API (File.Xattr,
+          # iDroid's fwprep still uses the pre-v1.0.27 go-apfs API (File.Xattr,
           # File.ModTime/UID/GID and Reader.VolumeName). Pin the last compatible
-          # API instead of compiling against the incompatible v1.0.34 selected upstream.
+          # API instead of compiling against the incompatible newer API selected upstream.
           cd tools/fwprep
-          go get github.com/blacktop/go-apfs@v1.0.27
+          go get github.com/blacktop/go-apfs@v1.0.26
           cd ../..
           git apply --recount --check a05-patches/patches/a05-low-memory-fwprep.patch
           git apply --recount a05-patches/patches/a05-low-memory-fwprep.patch
