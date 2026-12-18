@@ -25,7 +25,7 @@ permissions:
 env:
   RVG_COMMITTED_METALLIBS: 1
   NDK_VERSION: 29.0.14206865
-  XCODE_VERSION: "27.2"
+  XCODE_VERSION: "16.4"
 
 jobs:
   ios-kept:
@@ -62,7 +62,7 @@ jobs:
   ios:
     needs: ios-kept
     if: needs.ios-kept.outputs.hit != 'true'
-    runs-on: xcode-27
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
