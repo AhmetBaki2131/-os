@@ -1,0 +1,68 @@
+name: A05 low-memory fwprep
+
+on:
+  push:
+    paths:
+      - "README.md"
+      - "patches/**"
+      - ".github/workflows/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out A05 patch layer
+        uses: actions/checkout@v4
+
+      - name: Check out upstream iDroid
+        uses: actions/checkout@v4
+        with:
+          repository: tiann/iDroid
+          ref: main
+          path: upstream
+
+      - name: Apply A05 low-memory patch
+        run: |
+          git -C upstream apply --check "$GITHUB_WORKSPACE/patches/a05-low-memory-fwprep.patch"
+          git -C upstream apply "$GITHUB_WORKSPACE/patches/a05-low-memory-fwprep.patch"
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential patch zlib1g-dev
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: upstream/tools/fwprep/go.mod
+          cache-dependency-path: upstream/tools/fwprep/go.sum
+
+      - name: Test fwprep
+        working-directory: upstream/tools/fwprep
+        env:
+          CGO_ENABLED: "1"
+        run: ./with-apfs.sh test ./...
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;29.0.14206865"
+
+      - name: Build Android ARM64 fwprep
+        working-directory: upstream
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
+        run: scripts/build-fwprep.sh android
+
+      - name: Upload fwprep binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: idroid-fwprep-a05-arm64
+          path: upstream/build/android/fwprep
+          if-no-files-found: error
