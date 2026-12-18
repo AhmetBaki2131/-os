@@ -74,10 +74,12 @@ jobs:
 
       - name: Build iDroid Vulkan adapter, Turnip and Mali-G52 PanVK
         working-directory: upstream
-        env:
-          PANVK: ${{ env.PANVK_FILE }}
-          PANVK_NOTICES: ${{ env.PANVK_NOTICE }}
-        run: scripts/build-gpu.sh driver
+        run: |
+          PANVK_FILE="$(find "$RUNNER_TEMP/panvk-g52" -type f -name libvulkan_panfrost.so -print -quit)"
+          PANVK_NOTICE="$(find "$RUNNER_TEMP/panvk-g52" -type f \\( -iname NOTICE.txt -o -iname LICENSES.txt \\) -print -quit)"
+          test -s "$PANVK_FILE"
+          test -s "$PANVK_NOTICE"
+          PANVK="$PANVK_FILE" PANVK_NOTICES="$PANVK_NOTICE" scripts/build-gpu.sh driver
 
       - name: Verify ARM64 driver payload
         working-directory: upstream
