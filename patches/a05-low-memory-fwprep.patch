@@ -1,0 +1,77 @@
+diff --git a/tools/fwprep/image.go b/tools/fwprep/image.go
+--- a/tools/fwprep/image.go
++++ b/tools/fwprep/image.go
+@@ -9,9 +9,10 @@ import (
+ 	"io/fs"
+ 	"os"
+ 	"path/filepath"
+ 	"runtime"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ 	"sync/atomic"
+@@ -34,7 +35,27 @@ type image struct {
+ }
+ 
+ // workers is how many files are unpacked at once: one a processor.
+-var workers = runtime.NumCPU()
++var workers = extractionWorkerCount(runtime.GOOS, runtime.NumCPU(), os.Getenv("IDROID_FWPREP_WORKERS"))
++
++// extractionWorkerCount keeps Android firmware preparation within a small memory budget.
++// Each extractor worker owns an APFS reader and a 1 MiB copy buffer; the AEA reader's
++// working-memory allowance also grows with this count.
++func extractionWorkerCount(goos string, cpuCount int, override string) int {
++	if cpuCount < 1 {
++		cpuCount = 1
++	}
++	limit, count := cpuCount, cpuCount
++	if goos == "android" {
++		limit = min(cpuCount, 2)
++		count = 1
++	}
++	if override != "" {
++		if requested, err := strconv.Atoi(override); err == nil && requested >= 1 && requested <= limit {
++			count = requested
++		}
++	}
++	return count
++}
+ 
+ func openImage(path string) (*image, error) {
+diff --git a/tools/fwprep/image_workers_test.go b/tools/fwprep/image_workers_test.go
+new file mode 100644
+--- /dev/null
++++ b/tools/fwprep/image_workers_test.go
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++package main
++
++import "testing"
++
++func TestExtractionWorkerCount(t *testing.T) {
++	tests := []struct {
++		name string
++		goos string
++		cpus int
++		override string
++		want int
++	}{
++		{"Android defaults to one", "android", 8, "", 1},
++		{"Android permits two", "android", 8, "2", 2},
++		{"Android rejects values above two", "android", 8, "8", 1},
++		{"Android rejects zero", "android", 8, "0", 1},
++		{"Android handles a single core", "android", 1, "2", 1},
++		{"Host keeps CPU parallelism", "linux", 8, "", 8},
++		{"Host accepts a bounded override", "linux", 8, "3", 3},
++		{"Invalid CPU count is safe", "android", 0, "", 1},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			if got := extractionWorkerCount(tt.goos, tt.cpus, tt.override); got != tt.want {
++				t.Fatalf("extractionWorkerCount(%q, %d, %q) = %d, want %d",
++					tt.goos, tt.cpus, tt.override, got, tt.want)
++			}
++		})
++	}
++}
