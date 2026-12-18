@@ -1,0 +1,67 @@
+name: A05 combined iDroid components
+
+on:
+  push:
+    paths:
+      - ".github/workflows/a05-combined.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download successful A05 fwprep artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: idroid-fwprep-a05-arm64
+          path: bundle/fwprep
+          repository: AhmetBaki2131/-os
+          run-id: 50397489286
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download successful experimental PanVK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: a05-mali-g52-panvk-driver-experimental
+          path: bundle/panvk
+          repository: AhmetBaki2131/-os
+          run-id: 50396706548
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Add build manifest
+        shell: bash
+        run: |
+          cat > bundle/BUILD-MANIFEST.txt <<'EOF'
+          Samsung Galaxy A05 (a05m) - experimental iDroid components
+          Firmware preparation: successful ARM64 fwprep build, run 50397489286
+          GPU: experimental Mali-G52 MC2 PanVK driver payload, run 50396706548
+
+          IMPORTANT:
+          This bundle contains two separate build outputs. It is NOT an APK,
+          a flashable ZIP, or a complete iDroid installation.
+          PanVK is experimental and has not been validated on Galaxy A05.
+          Do not flash these files as firmware. Keep the driver payload separate
+          until the iDroid runtime integration and on-device tests are complete.
+          EOF
+          find bundle -type f -printf '%p %s bytes\n' | sort > bundle/FILES.txt
+
+      - name: Package both components
+        run: |
+          cd bundle
+          zip -r ../idroid-a05-fwprep-panvk-experimental.zip .
+          cd ..
+          sha256sum idroid-a05-fwprep-panvk-experimental.zip > idroid-a05-fwprep-panvk-experimental.zip.sha256
+
+      - name: Upload combined bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: idroid-a05-fwprep-panvk-experimental
+          path: |
+            idroid-a05-fwprep-panvk-experimental.zip
+            idroid-a05-fwprep-panvk-experimental.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
