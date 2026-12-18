@@ -1,0 +1,25 @@
+diff --git a/app/jni/display.c b/app/jni/display.c
+--- a/app/jni/display.c
++++ b/app/jni/display.c
+@@ -42,7 +42,7 @@
+ #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "iDroid", __VA_ARGS__)
+ 
+-enum { kBuffers = 16 };
++enum { kBuffers = 8 };
+ struct Buffer {
+   uint64_t id;
+   AHardwareBuffer* buffer;
+diff --git a/gpu/host/display_out.hpp b/gpu/host/display_out.hpp
+--- a/gpu/host/display_out.hpp
++++ b/gpu/host/display_out.hpp
+@@ -135,9 +135,10 @@
+  private:
+   // 120 Hz presentation with async release-fence feedback can legitimately keep 5-6 images
+-  // in flight at once (app/jni/display.c caches up to kBuffers = 16).
+-  static constexpr int32_t kImages = 8;
++  // in flight at once. A05 is a 60 Hz device: six images retain headroom without the
++  // eight-image queue's extra graphics buffers (app/jni/display.c caches up to 8).
++  static constexpr int32_t kImages = 6;
+   // One ID scheme per link. Android 11 has no AHardwareBuffer_getId.
+   using GetId = int (*)(const AHardwareBuffer*, uint64_t*);
+   const GetId get_id_ = reinterpret_cast<GetId>(dlsym(RTLD_DEFAULT, "AHardwareBuffer_getId"));
