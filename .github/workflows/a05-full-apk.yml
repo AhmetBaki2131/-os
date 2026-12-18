@@ -201,7 +201,7 @@ jobs:
         run: |
           git apply --recount --check a05-patches/patches/a05-low-memory-fwprep.patch
           git apply --recount a05-patches/patches/a05-low-memory-fwprep.patch
-          go test ./tools/fwprep/...
+          (cd tools/fwprep && go test ./...)
 
       - name: GPU sources
         if: steps.gpu-dist.outputs.cache-hit != 'true'
