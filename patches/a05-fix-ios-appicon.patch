@@ -1,0 +1,33 @@
+diff --git a/scripts/build-installer.sh b/scripts/build-installer.sh
+--- a/scripts/build-installer.sh
++++ b/scripts/build-installer.sh
+@@ -37,8 +37,24 @@
+ sed '/#F5F5F7/d' "$O/Logo.svg" > "$icon/Assets/Robot.svg"
+ sed '/#3DDC84/d' "$O/Logo.svg" > "$icon/Assets/Details.svg"
+-xcrun actool "$icon" --compile "$app" --platform iphoneos --minimum-deployment-target 26.0 \
++asset="$O/AppIcon.xcassets/AppIcon.appiconset"
++mkdir -p "$asset"
++cat > "$asset/Contents.json" <<'JSON'
++{
++  "images" : [
++    { "filename" : "AppIcon.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" }
++  ],
++  "info" : { "author" : "xcode", "version" : 1 }
++}
++JSON
++swift - "$O/Logo.svg" "$asset/AppIcon.png" <<'SWIFT'
++import AppKit
++import Foundation
++let source = URL(fileURLWithPath: CommandLine.arguments[1])
++let destination = URL(fileURLWithPath: CommandLine.arguments[2])
++guard let image = NSImage(contentsOf: source),
++      let tiff = image.tiffRepresentation,
++      let bitmap = NSBitmapImageRep(data: tiff),
++      let png = bitmap.representation(using: .png, properties: [:]) else {
++    fatalError("Could not rasterize iDroid SVG app icon")
++}
++try png.write(to: destination)
++SWIFT
++xcrun actool "$O/AppIcon.xcassets" --compile "$app" --platform iphoneos --minimum-deployment-target 26.0 \
+   --target-device iphone --target-device ipad --app-icon AppIcon \
+   --output-partial-info-plist "$O/icons.plist"
