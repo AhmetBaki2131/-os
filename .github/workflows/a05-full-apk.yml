@@ -251,10 +251,10 @@ jobs:
       - name: ikernel
         run: scripts/build.sh
 
-      - name: A05 runtime memory tuning
+      - name: A05 runtime buffer optimization
         run: |
-          git apply --recount --check a05-patches/patches/a05-runtime-memory.patch
-          git apply --recount a05-patches/patches/a05-runtime-memory.patch
+          git apply --recount --check a05-patches/patches/a05-runtime-optimization.patch
+          git apply --recount a05-patches/patches/a05-runtime-optimization.patch
 
       # What `ios` has just made, or the kept one, which is kept here: saved and read on Linux
       # alike, and only after `ios` passed. Kept parts that went between ios-kept's look and this
