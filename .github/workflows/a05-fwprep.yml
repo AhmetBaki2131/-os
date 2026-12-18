@@ -56,8 +56,6 @@ jobs:
 
       - name: Build Android ARM64 fwprep
         working-directory: upstream
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
         run: scripts/build-fwprep.sh android
 
       - name: Upload fwprep binary
