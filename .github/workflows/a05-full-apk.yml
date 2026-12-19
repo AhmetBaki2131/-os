@@ -202,7 +202,7 @@ jobs:
         id: gpu-dist
         with:
           path: build/gpu/dist
-          key: gpu-dist-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**', 'gpu/env.sh', 'scripts/build-gpu.sh') }}
+          key: gpu-dist-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**', 'a05-patches/patches/metal2vulkan/**', 'gpu/env.sh', 'scripts/build-gpu.sh') }}
 
       # reims-vgpu's build (Rust) is most of the time when gpu-dist misses: its dependencies, its
       # target directory and the two working copies themselves are kept between runs, per pinned
@@ -222,7 +222,7 @@ jobs:
             ~/.cargo/git
             work/src/reims-vgpu
             work/src/metal2vulkan
-          key: gpu-linux-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**') }}
+          key: gpu-linux-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**', 'a05-patches/patches/metal2vulkan/**') }}
           restore-keys: gpu-linux-
 
       # Turnip, PanVK and what loads them (scripts/build-gpu.sh driver), built from the pinned
@@ -253,6 +253,19 @@ jobs:
           # reims-vgpu's library is built again (its link, minutes) where the index is newer than
           # its last build. The same HEAD is the same sources: gpu-sources.sh's commits are the
           # same from any run.
+          # Bring A05-owned metal2vulkan patches into iDroid's patch-series mechanism before
+          # gpu-sources.sh validates and applies the pinned source series. The overlay is kept
+          # separate in the A05 repository; upstream sources remain pinned and unmodified.
+          if [ -d a05-patches/patches/metal2vulkan ]; then
+            test -f a05-patches/patches/metal2vulkan/series
+            while IFS= read -r patch || [ -n "$patch" ]; do
+              [ -n "$patch" ] || continue
+              case "$patch" in *..*|/*) echo "::error::Unsafe metal2vulkan patch path: $patch"; exit 1;; esac
+              test -s "a05-patches/patches/metal2vulkan/$patch"
+              cp "a05-patches/patches/metal2vulkan/$patch" "gpu/patches/metal2vulkan/$patch"
+              grep -Fxq "$patch" gpu/patches/metal2vulkan/series || echo "$patch" >> gpu/patches/metal2vulkan/series
+            done < a05-patches/patches/metal2vulkan/series
+          fi
           IDX=work/src/reims-vgpu/.git/index
           WAS=$(git -C work/src/reims-vgpu rev-parse -q --verify HEAD 2>/dev/null || true)
           if [ -f $IDX ]; then touch -r $IDX "$RUNNER_TEMP/index-time"; fi
