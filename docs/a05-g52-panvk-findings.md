@@ -39,7 +39,9 @@ The package is an Android Vulkan HAL binary rather than an ICD library. A tempor
 
 ## Engineering implication
 
-The pinned PanVK build and the G52-specific alpha both reach the GPU on this phone, but neither supplies the descriptor model and workgroup capacity iDroid currently expects. A real port needs runtime changes that work with bounded, non-update-after-bind descriptors and safely handle the G52's 384-thread limit; Vulkan feature bits or descriptor limits must not be spoofed. Device initialization alone does not establish usable iDroid GPU support.
+The pinned PanVK build and the G52-specific alpha both reach the GPU on this phone, but neither supplies the descriptor model and workgroup capacity iDroid currently expects. The runtime's current global layouts need 65,536 texture IDs, 4,000 sampler IDs plus 4,000 sampler variants, and update-after-bind writes. With the measured ordinary limits, the same single-layout scheme could hold at most 32 storage-image slots (`TEXTURES + LEVEL_ELEMENTS <= 32`) and 42 sampler slots per array family when all three arrays are present (`3 * (SAMPLERS + SAMPLER_VARIANTS) <= 128`). Simply lowering constants would leave most Metal resource IDs unusable.
+
+A real port therefore needs a resource-ID-to-descriptor-slot mapping or equivalent virtualization, safe descriptor retirement/update without update-after-bind, and a path for Metal workgroups larger than the GPU's 384-thread limit. Vulkan feature bits or descriptor limits must not be spoofed. Device initialization alone does not establish usable iDroid GPU support.
 
 ## Evidence
 
