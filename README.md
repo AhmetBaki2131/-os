@@ -31,17 +31,22 @@ will run on a 4 GB device. Upstream documents 6 GB as its memory requirement,
 The device exposes the Mali Vulkan HAL and its kbase node as `/dev/mali0`.
 The A05 workflows build upstream iDroid **v0.11.0** with its pinned
 `JimVulkan/mali-panvk` source instead of substituting an older prebuilt alpha.
-That PanVK source supports Mali-G52 Bifrost GPUs and has been tested on another
-G52 phone. iDroid's existing
-GPU driver selection can use PanVK when selected in Settings or as a fallback
-when the system Vulkan driver does not meet the runtime feature floor.
+That PanVK source can enumerate Mali-G52 Bifrost GPUs. Another Helio G85 / G52
+report confirms detection but also shows iDroid refusing the runtime floor; the
+A05 result below has the same blockers. The existing GPU selector can attempt
+PanVK, but selection alone does not enable hardware rendering.
 
 The separate `A05 Mali-G52 PanVK driver` workflow produces a driver artifact;
-`A05 full iDroid APK` packages the driver with the app. **The A05 port is still
-unvalidated** until its APK passes iDroid's GPU probe and an on-device graphics
-and boot test. Termux's standalone `vulkaninfo` currently reports llvmpipe, so
-that command is observing Termux's software Vulkan driver rather than proving
-the Android Mali HAL's capability.
+`A05 full iDroid APK` packages the driver with the app. The APK installs and
+PanVK enumerates the phone's G52, but iDroid's GPU probe still refuses the
+device: descriptor update-after-bind limits are zero and the GPU reports 384
+compute invocations, below the 512-thread small floor. The A05 port is not yet
+GPU-supported; there has been no successful iDroid graphics or GPU boot test.
+See [the measured G52/PanVK blockers](docs/a05-g52-panvk-findings.md).
+
+A plain Termux `vulkaninfo` uses Termux's software ICD. Pointing it at the
+APK's PanVK library with a Vulkan ICD manifest can query PanVK directly, but
+that capability report still does not replace iDroid's own GPU probe.
 
 The driver workflow is manually runnable from GitHub Actions, and also runs
 when its workflow or patch inputs change.
