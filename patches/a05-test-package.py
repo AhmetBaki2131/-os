@@ -30,4 +30,14 @@ for path in (root / "src").rglob("*.java"):
         path.write_text(updated, encoding="utf-8")
         changed += count
 
-print(f"Test identity applied: dev.idroid.panel.test; updated {changed} Java string literals")
+# Fail closed if the manifest still exposes the stable package identity.
+check = manifest.read_text(encoding="utf-8")
+if 'package="dev.idroid.panel.test"' not in check:
+    raise SystemExit("test package ID was not applied")
+if 'android:label="iDroid Test"' not in check:
+    raise SystemExit("test app label was not applied")
+if re.search(r'android:(?:authorities|taskAffinity)="dev\\.idroid\\.panel\\.', check):
+    raise SystemExit("a provider authority or task affinity still uses the stable namespace")
+if re.search(r'android:name="\\.[A-Z]', check):
+    raise SystemExit("an app component class name was accidentally left relative")
+print(f"Verified test identity: dev.idroid.panel.test; updated {changed} Java string literals")
