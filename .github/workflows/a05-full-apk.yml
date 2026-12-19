@@ -1,4 +1,4 @@
-# A05 full iDroid APK: upstream build with A05 fwprep and experimental Mali-G52 PanVK.
+# A05 full iDroid APK: upstream build with A05 fwprep and pinned Mali-G52 PanVK.
 name: APK
 
 on:
@@ -26,6 +26,7 @@ env:
   RVG_COMMITTED_METALLIBS: 1
   NDK_VERSION: 29.0.14206865
   XCODE_VERSION: "27.2"
+  IDROID_UPSTREAM_REF: v0.11.0
 
 jobs:
   ios-kept:
@@ -38,7 +39,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: tiann/iDroid
-          ref: main
+          ref: ${{ env.IDROID_UPSTREAM_REF }}
       - uses: actions/checkout@v7
         with:
           path: a05-patches
@@ -68,7 +69,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: tiann/iDroid
-          ref: main
+          ref: ${{ env.IDROID_UPSTREAM_REF }}
       - uses: actions/checkout@v7
         with:
           path: a05-patches
@@ -139,7 +140,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: tiann/iDroid
-          ref: main
+          ref: ${{ env.IDROID_UPSTREAM_REF }}
           fetch-depth: 0
       - uses: actions/checkout@v7
         with:
@@ -151,31 +152,37 @@ jobs:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
         run: |
           mkdir -p build
-          if [ -z "$KEYSTORE" ]; then
-            echo "::error::ANDROID_KEYSTORE is empty or unavailable."; exit 1
-          fi
-          # Accept standard or URL-safe Base64, including wrapped lines and surrounding quotes.
-          # The secret must still represent the EXISTING keystore; never generate a replacement.
-          python3 - <<'PY'
-          import base64, os, re, sys
+          decoded=false
+          if [ -n "$KEYSTORE" ] && python3 - <<'PY'
+          import base64, os, re
           value = os.environ["KEYSTORE"].strip()
           if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
               value = value[1:-1]
-          value = re.sub(r"\\s+", "", value)
+          value = re.sub(r"\s+", "", value)
           value = value.replace("-", "+").replace("_", "/")
           value += "=" * ((4 - len(value) % 4) % 4)
-          try:
-              data = base64.b64decode(value, validate=True)
-          except Exception:
-              print("::error::ANDROID_KEYSTORE must contain the existing keystore encoded as standard or URL-safe Base64. Remove labels/commands and save only the encoded content.")
-              sys.exit(1)
+          data = base64.b64decode(value, validate=True)
           if not data:
-              print("::error::ANDROID_KEYSTORE decoded to an empty file.")
-              sys.exit(1)
+              raise ValueError("empty keystore")
           with open("build/debug.keystore", "wb") as f:
               f.write(data)
           PY
-          echo "signed=true" >> "$GITHUB_OUTPUT"
+          then
+            if keytool -list -keystore build/debug.keystore -storepass android >/dev/null 2>&1; then
+              decoded=true
+            fi
+          fi
+          if [ "$decoded" = true ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+              echo "::error::A valid ANDROID_KEYSTORE is required for tagged releases."
+              exit 1
+            fi
+            rm -f build/debug.keystore
+            echo "::warning::ANDROID_KEYSTORE is missing or invalid; this build will use a temporary debug key and will not publish a beta/release."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Toolchains
         run: |
@@ -232,7 +239,7 @@ jobs:
         id: driver
         with:
           path: build/gpu/driver
-          key: driver-a05-g52-alpha-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/mesa/**', 'gpu/patches/panvk/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
+          key: driver-a05-g52-pinned-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/mesa/**', 'gpu/patches/panvk/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
 
       - name: Apply A05 low-memory firmware preparation patch
         run: |
@@ -329,7 +336,7 @@ jobs:
       - name: GPU host
         run: scripts/build-gpu.sh host
 
-      - name: Turnip, PanVK and libadrenotools (gpu-host --driver)
+      - name: Turnip, pinned PanVK and libadrenotools (gpu-host --driver)
         if: steps.driver.outputs.cache-hit != 'true'
         run: |
           scripts/gpu-sources.sh libadrenotools mesa panvk
@@ -343,24 +350,7 @@ jobs:
           sudo ln -sf "$LLVM_CONFIG" /usr/local/bin/llvm-config
           # Ubuntu's Meson is older than the one Mesa's meson.build asks for.
           python3 -m pip install --user --break-system-packages meson mako packaging pyyaml
-          curl -fL --retry 3 \
-            https://github.com/LukeValen/panvk-mali-g52/releases/download/v0.0.1-alpha/panvk-g52-v0.0.1-alpha.zip \
-            -o "$RUNNER_TEMP/panvk-g52.zip"
-          echo "cc7edb35813b3bd6f8a9b540252e757398aba61931a8a4da9fac5b7658ac33e0  $RUNNER_TEMP/panvk-g52.zip" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/panvk-g52"
-          unzip -q "$RUNNER_TEMP/panvk-g52.zip" -d "$RUNNER_TEMP/panvk-g52"
-          PANVK_FILE="$(find "$RUNNER_TEMP/panvk-g52" -type f -name 'libvulkan_panfrost.so' -print -quit)"
-          test -n "$PANVK_FILE" && test -s "$PANVK_FILE"
-          curl -fL --retry 3 https://raw.githubusercontent.com/LukeValen/panvk-mali-g52/master/README.md \
-            -o "$RUNNER_TEMP/PANVK-README.md"
-          {
-            echo "== LukeValen/panvk-mali-g52 v0.0.1-alpha"
-            cat "$RUNNER_TEMP/PANVK-README.md"
-            echo
-            echo "== Mesa MIT license"
-            cat work/src/mesa/licenses/MIT
-          } > "$RUNNER_TEMP/PANVK-NOTICES.txt"
-          PATH="$HOME/.local/bin:$PATH" PANVK="$PANVK_FILE" PANVK_NOTICES="$RUNNER_TEMP/PANVK-NOTICES.txt" scripts/build-gpu.sh driver
+          PATH="$HOME/.local/bin:$PATH" scripts/build-gpu.sh driver
       - uses: actions/cache/save@v6
         if: github.event_name != 'pull_request' && steps.driver.outputs.cache-hit != 'true'
         with:

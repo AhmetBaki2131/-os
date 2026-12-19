@@ -26,21 +26,22 @@ This reduces peak extraction concurrency; it does not guarantee that iDroid
 will run on a 4 GB device. Upstream documents 6 GB as its memory requirement,
 8 GB as recommended, and 4 GB as experimental.
 
-## Experimental Mali-G52 graphics work
+## Mali-G52 graphics work
 
-The A05's Mali-G52 MC2 vendor Vulkan driver is below the feature floor required
-by iDroid's Metal-to-Vulkan runtime. The repository now has a separate
-`A05 Mali-G52 PanVK driver` workflow. It downloads the G52-targeted PanVK
-alpha, verifies its published SHA-256, then uses upstream iDroid's own
-`scripts/build-gpu.sh driver` packaging path to build the adapter and collect
-driver notices. The resulting ARM64 driver files are uploaded as a CI artifact.
+The device exposes the Mali Vulkan HAL and its kbase node as `/dev/mali0`.
+The A05 workflows build upstream iDroid **v0.11.0** with its pinned
+`JimVulkan/mali-panvk` source instead of substituting an older prebuilt alpha.
+That PanVK source supports Mali-G52 Bifrost GPUs and has been tested on another
+G52 phone. iDroid's existing
+GPU driver selection can use PanVK when selected in Settings or as a fallback
+when the system Vulkan driver does not meet the runtime feature floor.
 
-**This is not yet a complete APK or a validated A05 GPU port.** The G52 driver
-is an experimental alpha tested on a Redmi 13C, not a Galaxy A05. Its own
-documentation warns that it force-advertises some Vulkan capabilities which
-are not fully implemented. That can make applications crash or render
-incorrectly. Do not treat the runtime's refusal as solved until the driver
-passes iDroid's GPU probe and an on-device graphics/boot test on the A05.
+The separate `A05 Mali-G52 PanVK driver` workflow produces a driver artifact;
+`A05 full iDroid APK` packages the driver with the app. **The A05 port is still
+unvalidated** until its APK passes iDroid's GPU probe and an on-device graphics
+and boot test. Termux's standalone `vulkaninfo` currently reports llvmpipe, so
+that command is observing Termux's software Vulkan driver rather than proving
+the Android Mali HAL's capability.
 
 The driver workflow is manually runnable from GitHub Actions, and also runs
 when its workflow or patch inputs change.
@@ -49,7 +50,7 @@ when its workflow or patch inputs change.
 
 - `A05 low-memory fwprep`: tests the fwprep patch and builds the Android ARM64
   fwprep executable. Its artifact is **not an APK**.
-- `A05 Mali-G52 PanVK driver`: builds an experimental ARM64 GPU-driver payload.
+- `A05 Mali-G52 PanVK driver`: builds the pinned ARM64 PanVK GPU-driver payload.
   Its artifact is **not an APK**.
 
 The upstream project is GPL-3.0; see its
