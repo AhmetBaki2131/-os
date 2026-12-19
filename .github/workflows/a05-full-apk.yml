@@ -383,6 +383,21 @@ jobs:
           key: ${{ steps.driver.outputs.cache-primary-key }}
 
 
+      # The installed application ID is the test package, but upstream Java sources
+      # deliberately remain in dev.idroid.panel. Keep aapt2's generated R class there.
+      - name: Preserve Java resource namespace
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("scripts/build-apk.sh")
+          source = path.read_text()
+          old = '--manifest app/AndroidManifest.xml --java "$O/gen" \\\n'
+          new = '--manifest app/AndroidManifest.xml --java "$O/gen" --custom-package dev.idroid.panel \\\n'
+          if source.count(old) != 1:
+              raise SystemExit("could not uniquely locate aapt2 link command")
+          path.write_text(source.replace(old, new, 1))
+          PY
+
       - name: Isolate test APK identity
         run: python3 a05-patches/patches/a05-test-package.py
 
