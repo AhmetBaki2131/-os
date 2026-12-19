@@ -7,6 +7,10 @@ on:
     paths:
       - '.github/workflows/a05-full-apk.yml'
       - 'patches/**'
+  pull_request:
+    paths:
+      - '.github/workflows/a05-full-apk.yml'
+      - 'patches/**'
 
 # A pull request's newer push ends its older run. A run on main or a tag goes to its end: it is
 # the one whose kept builds (the caches below) every pull request reads, and ended early it keeps

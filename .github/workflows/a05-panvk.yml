@@ -6,6 +6,10 @@ on:
     paths:
       - "patches/**"
       - ".github/workflows/a05-panvk.yml"
+  pull_request:
+    paths:
+      - "patches/**"
+      - ".github/workflows/a05-panvk.yml"
 
 permissions:
   contents: read
