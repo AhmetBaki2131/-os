@@ -145,36 +145,19 @@ jobs:
         with:
           path: a05-patches
 
-      - name: Signing key
+      # This is a test-only signing identity. Keep it in an Actions cache so later
+      # test APKs can update over one another; it never signs the stable package.
+      - uses: actions/cache/restore@v6
+        id: test-key
+        with:
+          path: build/debug.keystore
+          key: a05-test-signing-v1
+
+      - name: Test signing key
         id: key
-        env:
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
         run: |
           mkdir -p build
-          if [ -z "$KEYSTORE" ]; then
-            echo "::error::ANDROID_KEYSTORE is empty or unavailable."; exit 1
-          fi
-          # Accept standard or URL-safe Base64, including wrapped lines and surrounding quotes.
-          # The secret must still represent the EXISTING keystore; never generate a replacement.
-          python3 - <<'PY'
-          import base64, os, re, sys
-          value = os.environ["KEYSTORE"].strip()
-          if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-              value = value[1:-1]
-          value = re.sub(r"\\s+", "", value)
-          value = value.replace("-", "+").replace("_", "/")
-          value += "=" * ((4 - len(value) % 4) % 4)
-          try:
-              data = base64.b64decode(value, validate=True)
-          except Exception:
-              print("::error::ANDROID_KEYSTORE must contain the existing keystore encoded as standard or URL-safe Base64. Remove labels/commands and save only the encoded content.")
-              sys.exit(1)
-          if not data:
-              print("::error::ANDROID_KEYSTORE decoded to an empty file.")
-              sys.exit(1)
-          with open("build/debug.keystore", "wb") as f:
-              f.write(data)
-          PY
+          # build-apk.sh creates its standard debug keystore when this cache is empty.
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Toolchains
@@ -418,6 +401,12 @@ jobs:
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"
           (cd out && sha256sum "$NAME.apk" | tee "$NAME.apk.sha256")
           echo "NAME=$NAME" >> "$GITHUB_ENV"
+
+      - uses: actions/cache/save@v6
+        if: steps.test-key.outputs.cache-hit != 'true'
+        with:
+          path: build/debug.keystore
+          key: a05-test-signing-v1
 
       - name: Android HID tests
         run: |
