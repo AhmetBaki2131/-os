@@ -36,7 +36,7 @@ if 'package="dev.idroid.panel.test"' not in check:
     raise SystemExit("test package ID was not applied")
 if 'android:label="iDroid Test"' not in check:
     raise SystemExit("test app label was not applied")
-if re.search(r'android:(?:authorities|taskAffinity)="dev\.idroid\.panel\.', check):
+if re.search(r'android:(?:authorities|taskAffinity)="dev\.idroid\.panel\.(?!test\.)', check):
     raise SystemExit("a provider authority or task affinity still uses the stable namespace")
 if re.search(r'android:name="\.[A-Z]', check):
     raise SystemExit("an app component class name was accidentally left relative")
