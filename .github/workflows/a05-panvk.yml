@@ -4,114 +4,41 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - "patches/**"
+      - "scripts/fetch-a05-panvk.sh"
+      - ".github/workflows/a05-panvk.yml"
+  pull_request:
+    paths:
+      - "scripts/fetch-a05-panvk.sh"
       - ".github/workflows/a05-panvk.yml"
 
 permissions:
   contents: read
 
 jobs:
-  build-panvk:
+  package-panvk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
     steps:
       - name: Check out A05 patch layer
         uses: actions/checkout@v4
 
-      - name: Check out upstream iDroid
-        uses: actions/checkout@v4
-        with:
-          repository: tiann/iDroid
-          ref: main
-          path: upstream
-
-      - name: Apply A05 low-memory patch
-        run: |
-          git -C upstream apply --recount --check "$GITHUB_WORKSPACE/patches/a05-low-memory-fwprep.patch"
-          git -C upstream apply --recount "$GITHUB_WORKSPACE/patches/a05-low-memory-fwprep.patch"
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build bison flex glslang-tools \
-            pkg-config patch spirv-tools clang-20 llvm-20-dev libclang-20-dev \
-            libclc-20-dev libllvmspirvlib-20-dev python3-pip unzip curl
-
-      - name: Install Android NDK
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" || true
-          test -d "$ANDROID_HOME/ndk/29.0.14206865"
-          echo "ANDROID_NDK=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-
-      - name: Pin LLVM 20
-        run: |
-          LLVM_CONFIG="$(command -v llvm-config-20 || echo /usr/lib/llvm-20/bin/llvm-config)"
-          test -x "$LLVM_CONFIG"
-          sudo ln -sf "$LLVM_CONFIG" /usr/local/bin/llvm-config
-
-      - name: Install Python build tools
-        run: |
-          python3 -m pip install --user --break-system-packages meson mako packaging pyyaml
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Fetch upstream GPU sources
-        working-directory: upstream
-        run: scripts/gpu-sources.sh libadrenotools mesa
-
-      - name: Download and inspect experimental Mali-G52 PanVK
-        run: |
-          set -euxo pipefail
-          curl -fL --retry 3 \
-            https://github.com/LukeValen/panvk-mali-g52/releases/download/v0.0.1-alpha/panvk-g52-v0.0.1-alpha.zip \
-            -o "$RUNNER_TEMP/panvk-g52.zip"
-          echo "cc7edb35813b3bd6f8a9b540252e757398aba61931a8a4da9fac5b7658ac33e0  $RUNNER_TEMP/panvk-g52.zip" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/panvk-g52"
-          unzip -q "$RUNNER_TEMP/panvk-g52.zip" -d "$RUNNER_TEMP/panvk-g52"
-          echo "Release archive contents:"
-          unzip -Z1 "$RUNNER_TEMP/panvk-g52.zip" | head -n 100
-          PANVK_FILE="$(find "$RUNNER_TEMP/panvk-g52" -type f -name 'libvulkan_panfrost.so' -print -quit)"
-          if [ -z "$PANVK_FILE" ]; then
-            PANVK_FILE="$(find "$RUNNER_TEMP/panvk-g52" -type f -name '*.so' -print -quit)"
-          fi
-          test -n "$PANVK_FILE" && test -s "$PANVK_FILE"
-          echo "PANVK_FILE=$PANVK_FILE" >> "$GITHUB_ENV"
-
-          # The release archive does not ship a separate NOTICE/LICENSE text file.
-          # Preserve the upstream project's attribution and Mesa license terms in the
-          # package notice rather than failing on a filename that is absent in the archive.
-          curl -fL --retry 3 https://raw.githubusercontent.com/LukeValen/panvk-mali-g52/master/README.md \
-            -o "$RUNNER_TEMP/PANVK-README.md"
-          {
-            echo "== LukeValen/panvk-mali-g52 v0.0.1-alpha"
-            cat "$RUNNER_TEMP/PANVK-README.md"
-            echo
-            echo "== Mesa MIT license (as identified by the PanVK project)"
-            cat upstream/work/src/mesa/licenses/MIT
-          } > "$RUNNER_TEMP/PANVK-NOTICES.txt"
-          test -s "$RUNNER_TEMP/PANVK-NOTICES.txt"
-          echo "PANVK_NOTICES=$RUNNER_TEMP/PANVK-NOTICES.txt" >> "$GITHUB_ENV"
-
-      - name: Build iDroid Vulkan adapter, Turnip and Mali-G52 PanVK
-        working-directory: upstream
-        run: |
-          test -s "$PANVK_FILE"
-          test -s "$PANVK_NOTICES"
-          PANVK="$PANVK_FILE" PANVK_NOTICES="$PANVK_NOTICES" scripts/build-gpu.sh driver
+      - name: Fetch and verify PanVK-kbase 26.3.1
+        run: scripts/fetch-a05-panvk.sh out/panvk
 
       - name: Verify ARM64 driver payload
-        working-directory: upstream
         run: |
-          file build/gpu/driver/libvulkan_panfrost.so
-          readelf -h build/gpu/driver/libvulkan_panfrost.so | grep -q 'AArch64'
-          test -s build/gpu/driver/libidroid_vulkan.so
-          test -s build/gpu/driver/libvulkan_freedreno.so
-          test -s build/gpu/driver/LICENSES.txt
+          file out/panvk/libvulkan_panfrost.so
+          readelf -h out/panvk/libvulkan_panfrost.so | grep -q 'AArch64'
+          echo '62c2b3f98ca987d5ab50b6f01e2d2c1c5b3ee995fe93666aa5da9415f65c3348  out/panvk/libvulkan_panfrost.so' | sha256sum -c -
           mkdir -p out
-          cp build/gpu/driver/*.so build/gpu/driver/LICENSES.txt out/
+          cp out/panvk/libvulkan_panfrost.so out/
+          cp out/panvk/SOURCE.json out/panvk/VALIDATION.json out/panvk/MANIFEST.json \
+            out/panvk/SHA256SUMS.txt out/panvk/NOTICE.md out/panvk/NOTICES.txt out/
+          printf 'Target: Mali-G52 Bifrost / mali_kbase (/dev/mali0)\n' > out/TARGET.txt
+          printf 'Driver: PanVK-kbase v26.3.1; experimental on Bifrost v7\n' >> out/TARGET.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: a05-mali-g52-panvk-driver-experimental
-          path: upstream/out/*
+          name: a05-mali-g52-panvk-kbase-v26.3.1-experimental
+          path: out/*
           if-no-files-found: error
           retention-days: 14

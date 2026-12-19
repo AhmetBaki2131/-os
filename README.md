@@ -1,6 +1,6 @@
 # iDroid A05 experimental port
 
-This repository carries a small, reviewable patch layer for the upstream
+This repository carries a reviewable patch layer for the upstream
 [iDroid project](https://github.com/tiann/iDroid). CI checks out upstream at build
 time and applies the patches here; upstream source is not copied or modified.
 
@@ -13,45 +13,53 @@ time and applies the patches here; upstream source is not copied or modified.
 
 ## Low-memory firmware preparation
 
-The Android firmware-preparation process previously used `runtime.NumCPU()`
-workers. On an 8-core phone that can create eight simultaneous APFS extraction
-workers, each with its own reader and 1 MiB copy buffer.
+Android firmware preparation previously used `runtime.NumCPU()` workers. On this
+8-core phone that can create eight simultaneous APFS extraction workers, each
+with its own reader and 1 MiB copy buffer.
 
 The patch changes Android's default to **one extraction worker**, allows an
 explicit Android override of **one or two**, and leaves host builds unchanged.
-Set `IDROID_FWPREP_WORKERS=2` only if testing shows that the device has enough
-free memory. Values above two are ignored on Android.
+Set `IDROID_FWPREP_WORKERS=2` only if testing shows enough free memory. Values
+above two are ignored on Android.
 
-This reduces peak extraction concurrency; it does not guarantee that iDroid
-will run on a 4 GB device. Upstream documents 6 GB as its memory requirement,
-8 GB as recommended, and 4 GB as experimental.
+This reduces extraction concurrency; it does not guarantee that iDroid will run
+on a 4 GB device. Upstream documents 6 GB as its memory requirement, 8 GB as
+recommended, and 4 GB as experimental.
 
-## Experimental Mali-G52 graphics work
+## Mali-G52 graphics work
 
-The A05's Mali-G52 MC2 vendor Vulkan driver is below the feature floor required
-by iDroid's Metal-to-Vulkan runtime. The repository now has a separate
-`A05 Mali-G52 PanVK driver` workflow. It downloads the G52-targeted PanVK
-alpha, verifies its published SHA-256, then uses upstream iDroid's own
-`scripts/build-gpu.sh driver` packaging path to build the adapter and collect
-driver notices. The resulting ARM64 driver files are uploaded as a CI artifact.
+The earlier iDroid-bundled PanVK r11 and the first G52 alpha both failed the A05
+probe on descriptor features and descriptor limits. A newer candidate,
+PanVK-kbase 26.3.1, exposes the required descriptor-indexing and update-after-bind
+features on this phone. The direct Vulkan query reports 1,048,576 update-after-bind
+sampled-image, storage-image and sampler descriptors, and all-pool capacity of
+4,294,967,295.
 
-**This is not yet a complete APK or a validated A05 GPU port.** The G52 driver
-is an experimental alpha tested on a Redmi 13C, not a Galaxy A05. Its own
-documentation warns that it force-advertises some Vulkan capabilities which
-are not fully implemented. That can make applications crash or render
-incorrectly. Do not treat the runtime's refusal as solved until the driver
-passes iDroid's GPU probe and an on-device graphics/boot test on the A05.
+I temporarily swapped the installed app's PanVK library (keeping a backup), then
+ran iDroid 0.11.0's own GPU probe. It loads PanVK as `Mali-G52 r1 MC2`; all the
+previous descriptor blockers disappear. The small-floor attempt now stops only
+at the 384 workgroup limit versus iDroid's 512 minimum. The A05 patch lowers the
+small-floor threshold to the GPU's measured 384 limit and updates the floor unit
+cases. That patch and the 26.3.1 APK build have not yet been validated together.
 
-The driver workflow is manually runnable from GitHub Actions, and also runs
-when its workflow or patch inputs change.
+PanVK-kbase marks Bifrost v7 support experimental. The 26.3.1 release reports
+PanProbe 41/41 on a Galaxy A31 with G52, but this is not an iDroid rendering test
+on the A05. There is still no verified iDroid GPU probe pass, iOS boot, or
+hardware-rendered frame on this phone. See
+[measured G52/PanVK findings](docs/a05-g52-panvk-findings.md).
 
-## Build and test
+The `A05 Mali-G52 PanVK driver` workflow packages the checksum-pinned external
+driver with its source metadata and license notices. The `A05 full iDroid APK`
+workflow builds the app with the A05 floor patch and that PanVK binary.
 
-- `A05 low-memory fwprep`: tests the fwprep patch and builds the Android ARM64
-  fwprep executable. Its artifact is **not an APK**.
-- `A05 Mali-G52 PanVK driver`: builds an experimental ARM64 GPU-driver payload.
-  Its artifact is **not an APK**.
+## Build workflows
+
+- `A05 low-memory fwprep` builds and checks the Android ARM64 fwprep executable;
+  it is not an APK.
+- `A05 Mali-G52 PanVK driver` packages the verified PanVK-kbase 26.3.1 binary;
+  it is not an APK.
+- `A05 full iDroid APK` builds the app and GPU libraries for the A05 candidate.
 
 The upstream project is GPL-3.0; see its
-[license](https://github.com/tiann/iDroid/blob/main/LICENSE). Keep upstream
-copyright and license notices intact in future patches.
+[license](https://github.com/tiann/iDroid/blob/main/LICENSE). Preserve upstream
+copyright and license notices in derived builds.

@@ -1,0 +1,86 @@
+diff --git a/gpu/patches/metal2vulkan/Allow-384-thread-small-floor-GPU-for-A05-G52.patch b/gpu/patches/metal2vulkan/Allow-384-thread-small-floor-GPU-for-A05-G52.patch
+new file mode 100644
+index 0000000..dc0e2ae
+--- /dev/null
++++ b/gpu/patches/metal2vulkan/Allow-384-thread-small-floor-GPU-for-A05-G52.patch
+@@ -0,0 +1,71 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: Codex <codex@openai.com>
++Date: Sun, 20 Dec 2026 01:39:07 +0300
++Subject: [PATCH] Allow 384-thread small-floor GPU for A05 G52
++
++Signed-off-by: Codex <codex@openai.com>
++---
++ crates/metal2vulkan-runtime/src/floor.rs      |  2 +-
++ .../metal2vulkan-runtime/src/tests/floor.rs   | 22 +++++++++----------
++ 2 files changed, 12 insertions(+), 12 deletions(-)
++
++diff --git a/crates/metal2vulkan-runtime/src/floor.rs b/crates/metal2vulkan-runtime/src/floor.rs
++index f1affea99ed24dee9b2fb47f385a820d554a416c..bd820ca3368cb7ce91639980523b1380953240f2 100644
++--- a/crates/metal2vulkan-runtime/src/floor.rs
+++++ b/crates/metal2vulkan-runtime/src/floor.rs
++@@ -1019,7 +1019,7 @@ pub(crate) fn small() -> bool {
++ 
++ /// A compute workgroup's threads, in all and along each of the first two axes, under the
++ /// small floor ([`small`]).
++-pub(crate) const SMALL_WORKGROUP: u32 = 512;
+++pub(crate) const SMALL_WORKGROUP: u32 = 384;
++ 
++ /// The one feature of [`REQUIRED`] that the small floor ([`small`]) does without, by its
++ /// Vulkan name: enabled where the device reports it, as ever.
++diff --git a/crates/metal2vulkan-runtime/src/tests/floor.rs b/crates/metal2vulkan-runtime/src/tests/floor.rs
++index 44b21500f9cb751c7aa9163c43dc4ba056b35c9b..03218b9d64457ffb229ea586813fc79e887ce4d1 100644
++--- a/crates/metal2vulkan-runtime/src/tests/floor.rs
+++++ b/crates/metal2vulkan-runtime/src/tests/floor.rs
++@@ -481,19 +481,19 @@ fn a_device_at_the_floor_is_above_it() {
++     );
++ }
++ 
++-/// A device as ARM's Mali-G78 is: at the floor but for `shaderOutputLayer` and compute
++-/// workgroups of 512 threads.
++-fn under_the_floor_as_a_g78() -> Queried {
+++/// A device as ARM's Mali-G52 is: at the floor but for `shaderOutputLayer` and compute
+++/// workgroups of 384 threads.
+++fn under_the_floor_as_a_g52() -> Queried {
++     let mut device = at_the_floor();
++     device.features.vulkan12.shader_output_layer = vk::FALSE;
++-    device.limits.max_compute_work_group_invocations = 512;
++-    device.limits.max_compute_work_group_size = [512, 512, 512];
+++    device.limits.max_compute_work_group_invocations = 384;
+++    device.limits.max_compute_work_group_size = [384, 384, 384];
++     device
++ }
++ 
++ #[test]
++-fn the_small_floor_takes_a_device_without_the_layer_output_and_with_workgroups_of_512() {
++-    let device = under_the_floor_as_a_g78();
+++fn the_small_floor_takes_a_device_without_the_layer_output_and_with_workgroups_of_384() {
+++    let device = under_the_floor_as_a_g52();
++     let below = crate::floor::decide_under(&device, false).expect_err("under the floor");
++     let named: Vec<String> = below.missing.iter().map(|m| format!("{m:?}")).collect();
++     assert_eq!(named.len(), 4, "{named:?}");
++@@ -516,11 +516,11 @@ fn the_small_floor_enables_the_layer_output_where_reported_and_is_the_floor_othe
++     let capabilities =
++         crate::floor::decide_under(&at_the_floor(), true).unwrap_or_else(|below| panic!("{below}"));
++     assert_eq!(capabilities.features.vulkan12.shader_output_layer, vk::TRUE);
++-    // Workgroups under 512 are under it too, and so is everything else the floor asks for.
++-    let mut device = under_the_floor_as_a_g78();
++-    device.limits.max_compute_work_group_invocations = 511;
+++    // Workgroups under 384 are under it too, and so is everything else the floor asks for.
+++    let mut device = under_the_floor_as_a_g52();
+++    device.limits.max_compute_work_group_invocations = 383;
++     assert!(crate::floor::decide_under(&device, true).is_err());
++-    let mut device = under_the_floor_as_a_g78();
+++    let mut device = under_the_floor_as_a_g52();
++     device.features.core.shader_int64 = vk::FALSE;
++     assert!(crate::floor::decide_under(&device, true).is_err());
++ }
+diff --git a/gpu/patches/metal2vulkan/series b/gpu/patches/metal2vulkan/series
+index 8248e75..6ec727f 100644
+--- a/gpu/patches/metal2vulkan/series
++++ b/gpu/patches/metal2vulkan/series
+@@ -110,3 +110,4 @@ air-recognize-half4-mad-from-OpenGL-ES-video-shaders.patch
+ link-allow-half-to-float-vertex-to-fragment-varyings.patch
+ Runtime-keep-queued-index-releases-ahead-of-views.patch
+ Forward-scalar-fragment-colors-from-known-struct-mem.patch
++Allow-384-thread-small-floor-GPU-for-A05-G52.patch
