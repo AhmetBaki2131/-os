@@ -6,21 +6,26 @@ import re
 root = Path("app")
 manifest = root / "AndroidManifest.xml"
 data = manifest.read_text(encoding="utf-8")
-data, n = re.subn(r'package="dev\\.idroid\\.panel"', 'package="dev.idroid.panel.test"', data, count=1)
+data, n = re.subn(r'package="dev\.idroid\.panel"', 'package="dev.idroid.panel.test"', data, count=1)
 if n != 1:
     raise SystemExit("expected exactly one upstream manifest package")
-# Relative component names must keep resolving to the existing Java package.
-data = re.sub(r'(android:name=")\\.(?=[A-Z])', r'\\1dev.idroid.panel.', data)
+
+# Keep component class names in the upstream Java namespace.
+data = re.sub(r'(android:name=")\.(?=[A-Z])', r'\1dev.idroid.panel.', data)
 data = data.replace('android:label="iDroid"', 'android:label="iDroid Test"')
-data = data.replace('dev.idroid.panel.', 'dev.idroid.panel.test.')
+# Provider authorities and the settings task must be unique beside the stable app.
+data = re.sub(
+    r'(android:(?:authorities|taskAffinity)=")dev\.idroid\.panel\.',
+    r'\1dev.idroid.panel.test.',
+    data,
+)
 manifest.write_text(data, encoding="utf-8")
 
-# Authorities and action strings are package-scoped; update only Java string literals,
-# never Java package declarations or class names.
+# Update package-scoped Java action/provider strings, but not package declarations.
 changed = 0
 for path in (root / "src").rglob("*.java"):
     source = path.read_text(encoding="utf-8")
-    updated, count = re.subn(r'"dev\\.idroid\\.panel\\.', '"dev.idroid.panel.test.', source)
+    updated, count = re.subn(r'"dev\.idroid\.panel\.', '"dev.idroid.panel.test.', source)
     if count:
         path.write_text(updated, encoding="utf-8")
         changed += count
