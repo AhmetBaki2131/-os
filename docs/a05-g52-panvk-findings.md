@@ -1,51 +1,98 @@
 # A05 Mali-G52 PanVK findings
 
-## Device result
+## Device and probe
 
-The Galaxy A05 SM-A055F has a Mali-G52 MC2 and exposes `/dev/mali0`. The iDroid v0.11.0 APK built with its pinned PanVK r11 installs and opens PanVK on the phone. The GPU is enumerated as `PanVK-G52 MC2`, but iDroid's GPU probe refuses it and reports `gpu-host: no graphics device (status 5)`.
+The Galaxy A05 SM-A055F has a Mali-G52 MC2 and exposes `/dev/mali0`. iDroid
+0.11.0 was installed and its GPU probe was run on the phone.
 
-The probe's blockers are real Vulkan capability gaps, not driver selection:
+With the original bundled PanVK r11, the probe saw `PanVK-G52 MC2` but rejected
+it for descriptor features, zero update-after-bind limits, and the workgroup
+floor. This result was also present in the stock Samsung driver, which reported
+additional missing features.
 
-- no descriptor update-after-bind features required by the runtime;
-- update-after-bind descriptor limits are zero;
-- `shaderOutputLayer` is unavailable;
-- `maxComputeWorkGroupInvocations` and the first two workgroup dimensions are 384, below iDroid's 512-thread small floor.
+A new PanVK-kbase 26.3.1 Android binary was downloaded from its release and
+verified against SHA-256
+`62c2b3f98ca987d5ab50b6f01e2d2c1c5b3ee995fe93666aa5da9415f65c3348`.
+Its APK payload hash is
+`0c61ef0cdd5c9314715c4a0cc34a5929dbd727ce7a30545b947577e83600b900`.
+The driver was temporarily substituted into the installed app's native-library
+directory; the original library is saved at
+`/tmp/a05-g52-panvk-v2631/libvulkan_panfrost.original.so` for restoration.
 
-The stock Samsung Vulkan driver has additional missing features and limits.
+The app's own probe loaded the new driver as `Mali-G52 r1 MC2`. Its small-floor
+attempt now reports only these blockers:
 
-## Direct Vulkan measurements
+- `maxComputeWorkGroupInvocations`: 384, required 512;
+- `maxComputeWorkGroupSize[0]`: 384, required 512;
+- `maxComputeWorkGroupSize[1]`: 384, required 512.
 
-The APK's PanVK r11 library was queried on the A05 through a local Vulkan ICD manifest. It reports:
+The small floor already omits `shaderOutputLayer`. The normal floor still asks
+for that feature and 1024 compute invocations. iDroid has **not** passed its GPU
+probe yet, and no iOS graphics frame or boot has been verified.
 
-| Capability | PanVK r11 on A05 |
+## Vulkan measurements on the A05
+
+`vulkaninfo` was pointed directly at the new Android ICD from Termux using a
+local ICD manifest. It reports PanVK `Mesa 26.3.0-devel (git-795ca7ff3e,
+p0175, 2026-10-31)`, GPU device ID `0x74021000`, and:
+
+| Capability | A05 value |
 | --- | ---: |
-| `maxPerStageDescriptorSampledImages` | 256 |
-| `maxPerStageDescriptorStorageImages` | 32 |
+| `maxPerStageDescriptorSampledImages` | 176 |
+| `maxPerStageDescriptorStorageImages` | 64 |
 | `maxPerStageDescriptorSamplers` | 128 |
+| `maxPerStageDescriptorUpdateAfterBindSampledImages` | 1,048,576 |
+| `maxPerStageDescriptorUpdateAfterBindStorageImages` | 1,048,576 |
+| `maxPerStageDescriptorUpdateAfterBindSamplers` | 1,048,576 |
+| `maxDescriptorSetUpdateAfterBindSampledImages` | 1,048,576 |
+| `maxDescriptorSetUpdateAfterBindStorageImages` | 1,048,576 |
+| `maxDescriptorSetUpdateAfterBindSamplers` | 1,048,576 |
+| `maxPerStageUpdateAfterBindResources` | 4,194,304 |
+| `maxUpdateAfterBindDescriptorsInAllPools` | 4,294,967,295 |
 | `maxComputeWorkGroupInvocations` | 384 |
-| `runtimeDescriptorArray` | true |
-| `descriptorBindingPartiallyBound` | true |
-| `descriptorBindingUpdateUnusedWhilePending` | false |
-| sampled/storage image update-after-bind | false |
+| `runtimeDescriptorArray` / `descriptorBindingPartiallyBound` | true / true |
+| `descriptorBindingUpdateUnusedWhilePending` | true |
+| sampled/storage image update-after-bind | true / true |
+| sampled/storage texel-buffer update-after-bind | true / true |
 | `shaderOutputLayer` | false |
 
-The update-after-bind limits are zero. These values agree with the installed app's GPU probe.
+These update-after-bind values exceed the runtime's current descriptor-array
+requirements. The earlier plan to virtualize resource IDs just to work around
+small descriptor limits is no longer needed for this driver candidate. The
+remaining floor mismatch is compute workgroup size, followed by real runtime
+and rendering validation.
 
-## G52-specific community alpha
+## A05 small-floor patch under evaluation
 
-The PanVK G52 v0.0.1-alpha package was also downloaded and inspected. Its published SHA-256 matches the downloaded archive: `cc7edb35813b3bd6f8a9b540252e757398aba61931a8a4da9fac5b7658ac33e0`.
+The A05 patch adds `Allow-384-thread-small-floor-GPU-for-A05-G52.patch` to
+iDroid's existing `metal2vulkan` GPU patch series. It lowers the small-floor
+workgroup threshold from 512 to 384 and updates the pure floor cases to accept
+384 and reject 383. It does not advertise unsupported Vulkan features.
 
-The package is an Android Vulkan HAL binary rather than an ICD library. A temporary wrapper let the A05's Termux Vulkan loader open it and enumerate `Mali-G52 r1 MC2`. The alpha reports the same 384 compute invocation limit, no update-after-bind features, zero update-after-bind limits, and `descriptorBindingPartiallyBound=false`. Its README also says it temporarily advertises some Vulkan capabilities that are not fully implemented on this GPU path. It is not a safe drop-in replacement for iDroid's pinned PanVK.
+This patch has not yet been built into an APK or run on-device. Passing the
+floor is only initialization: pipeline creation, resource-array updates,
+swapchain presentation, iOS composition, and memory use remain to be tested.
 
-## Engineering implication
+## Previous G52 driver experiments
 
-The pinned PanVK build and the G52-specific alpha both reach the GPU on this phone, but neither supplies the descriptor model and workgroup capacity iDroid currently expects. The runtime's current global layouts need 65,536 texture IDs, 4,000 sampler IDs plus 4,000 sampler variants, and update-after-bind writes. With the measured ordinary limits, the same single-layout scheme could hold at most 32 storage-image slots (`TEXTURES + LEVEL_ELEMENTS <= 32`) and 42 sampler slots per array family when all three arrays are present (`3 * (SAMPLERS + SAMPLER_VARIANTS) <= 128`). Simply lowering constants would leave most Metal resource IDs unusable.
+- iDroid's pinned PanVK r11 was measured on the A05. It enumerated the G52 but
+  did not report the descriptor update-after-bind capabilities iDroid requires.
+- The G52-specific v0.0.1 alpha also enumerated the G52 but had the same 384
+  compute ceiling, lacked descriptor update-after-bind, and did not report
+  `descriptorBindingPartiallyBound`. Its notes say some features were
+  temporarily advertised without full implementation, so it is not being used.
+- PanVK-kbase 26.3.1 is the first candidate tested through iDroid's own loader
+  on this A05 that resolves the descriptor blockers. It remains experimental on
+  Bifrost v7.
 
-A real port therefore needs a resource-ID-to-descriptor-slot mapping or equivalent virtualization, safe descriptor retirement/update without update-after-bind, and a path for Metal workgroups larger than the GPU's 384-thread limit. Vulkan feature bits or descriptor limits must not be spoofed. Device initialization alone does not establish usable iDroid GPU support.
+The upstream 26.3.1 release reports PanProbe 41/41 on a Galaxy A31 with a
+Mali-G52. That is useful driver evidence, but does not substitute for an iDroid
+rendering test on this A05.
 
 ## Evidence
 
-- On-device iDroid probe: `/data/user/0/dev.idroid.panel/files/gpu-probe.log`.
-- Official PanVK r11 binary extracted from the iDroid v0.11.0 APK and queried through `vulkaninfo`.
-- G52 alpha project and its stated validation/limitations: <https://github.com/LukeValen/panvk-mali-g52>.
-- Matching upstream G52 report with the same iDroid floor rejection: <https://github.com/tiann/iDroid/issues/28>.
+- A05 iDroid probe: `/data/user/0/dev.idroid.panel/files/gpu-probe.log`.
+- PanVK direct Vulkan query: `/tmp/a05-g52-panvk-v2631/vulkaninfo.txt`.
+- Verified PanVK binary and package: `/tmp/a05-g52-panvk-v2631/`.
+- [PanVK-kbase 26.3.1 release](https://github.com/zenithblue-oss/panvk-kbase-android/releases/tag/panvk-kbase-v26.3.1).
+- [iDroid Mali GPU tracking issue](https://github.com/tiann/iDroid/issues/28).

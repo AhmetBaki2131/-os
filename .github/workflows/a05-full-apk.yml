@@ -1,4 +1,4 @@
-# A05 full iDroid APK: upstream build with A05 fwprep and pinned Mali-G52 PanVK.
+# A05 full iDroid APK: upstream build with A05 fwprep and PanVK-kbase 26.3.1.
 name: APK
 
 on:
@@ -7,10 +7,12 @@ on:
     paths:
       - '.github/workflows/a05-full-apk.yml'
       - 'patches/**'
+      - 'scripts/fetch-a05-panvk.sh'
   pull_request:
     paths:
       - '.github/workflows/a05-full-apk.yml'
       - 'patches/**'
+      - 'scripts/fetch-a05-panvk.sh'
 
 # A pull request's newer push ends its older run. A run on main or a tag goes to its end: it is
 # the one whose kept builds (the caches below) every pull request reads, and ended early it keeps
@@ -213,7 +215,7 @@ jobs:
         id: gpu-dist
         with:
           path: build/gpu/dist
-          key: gpu-dist-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**', 'gpu/env.sh', 'scripts/build-gpu.sh') }}
+          key: gpu-dist-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**', 'gpu/env.sh', 'scripts/build-gpu.sh', 'a05-patches/patches/a05-panvk-g52-small-floor.patch') }}
 
       # reims-vgpu's build (Rust) is most of the time when gpu-dist misses: its dependencies, its
       # target directory and the two working copies themselves are kept between runs, per pinned
@@ -233,24 +235,25 @@ jobs:
             ~/.cargo/git
             work/src/reims-vgpu
             work/src/metal2vulkan
-          key: gpu-linux-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**') }}
+          key: gpu-linux-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**', 'a05-patches/patches/a05-panvk-g52-small-floor.patch') }}
           restore-keys: gpu-linux-
 
-      # Turnip, PanVK and what loads them (scripts/build-gpu.sh driver), built from the pinned
-      # Mesa, mali-panvk and libadrenotools: kept, and not built again where neither the pins, the
-      # shim nor what writes their notices changed. Only non-PR runs save it (below).
+      # Turnip and its loader are built from pinned Mesa/libadrenotools; PanVK-kbase is a
+      # separately pinned, checksum-verified binary. Only non-PR runs save the combined payload.
       - uses: actions/cache/restore@v6
         id: driver
         with:
           path: build/gpu/driver
-          key: driver-a05-g52-pinned-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/mesa/**', 'gpu/patches/panvk/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
+          key: driver-a05-g52-panvk-kbase-v26.3.1-62c2b3f9-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/mesa/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'a05-patches/scripts/fetch-a05-panvk.sh', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
 
-      - name: Apply A05 low-memory firmware preparation patch
+      - name: Apply A05 fwprep and G52 GPU-floor patches
         run: |
           # with-apfs.sh applies iDroid's checked-in compatibility patches to go-apfs v1.0.34.
           # Do not downgrade the module: older tags do not expose the API fwprep expects.
           git apply --recount --check a05-patches/patches/a05-low-memory-fwprep.patch
           git apply --recount a05-patches/patches/a05-low-memory-fwprep.patch
+          git apply --recount --check a05-patches/patches/a05-panvk-g52-small-floor.patch
+          git apply --recount a05-patches/patches/a05-panvk-g52-small-floor.patch
           (cd tools/fwprep && ./with-apfs.sh test ./...)
 
       - name: GPU sources
@@ -282,6 +285,11 @@ jobs:
           cd work/src/reims-vgpu
           rustup toolchain install   # the one its rust-toolchain.toml names
           rustup target add aarch64-linux-android
+
+      - name: Test the A05 384-thread small GPU floor
+        run: |
+          cd work/src/metal2vulkan
+          cargo test -p metal2vulkan-runtime --lib the_small_floor -- --nocapture
 
       - name: ikernel
         run: scripts/build.sh
@@ -340,10 +348,10 @@ jobs:
       - name: GPU host
         run: scripts/build-gpu.sh host
 
-      - name: Turnip, pinned PanVK and libadrenotools (gpu-host --driver)
+      - name: Turnip, PanVK-kbase and libadrenotools (gpu-host --driver)
         if: steps.driver.outputs.cache-hit != 'true'
         run: |
-          scripts/gpu-sources.sh libadrenotools mesa panvk
+          scripts/gpu-sources.sh libadrenotools mesa
           sudo apt-get update -q
           sudo apt-get install -y -q bison flex glslang-tools pkg-config patch spirv-tools \
             clang-20 llvm-20-dev libclang-20-dev libclc-20-dev libllvmspirvlib-20-dev
@@ -354,7 +362,11 @@ jobs:
           sudo ln -sf "$LLVM_CONFIG" /usr/local/bin/llvm-config
           # Ubuntu's Meson is older than the one Mesa's meson.build asks for.
           python3 -m pip install --user --break-system-packages meson mako packaging pyyaml
-          PATH="$HOME/.local/bin:$PATH" scripts/build-gpu.sh driver
+          a05-patches/scripts/fetch-a05-panvk.sh build/a05-panvk-kbase
+          PATH="$HOME/.local/bin:$PATH" \
+            PANVK="$PWD/build/a05-panvk-kbase/libvulkan_panfrost.so" \
+            PANVK_NOTICES="$PWD/build/a05-panvk-kbase/NOTICES.txt" \
+            scripts/build-gpu.sh driver
       - uses: actions/cache/save@v6
         if: github.event_name != 'pull_request' && steps.driver.outputs.cache-hit != 'true'
         with:
