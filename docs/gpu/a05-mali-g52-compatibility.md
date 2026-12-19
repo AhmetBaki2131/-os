@@ -1,53 +1,83 @@
 # Galaxy A05 Mali-G52 compatibility profile
 
-Status: investigation / implementation plan. This document does not claim that the A05 GPU is supported yet.
+Status: source-mapped design; no hardware support claim and no runtime patch enabled yet.
 
 ## Target
 
 Samsung Galaxy A05 (SM-A055F), MediaTek MT6768 / Helio G85, ARM Mali-G52 MC2.
 
-The current iDroid GPU runtime refuses the system Vulkan device because the reported feature set and descriptor limits are below the runtime floor. The device is detected, but no usable runtime graphics device or swapchain is created.
+The A05's Android Mali driver is detected, but the current iDroid Vulkan runtime refuses it below its capability floor. The supplied logs show missing descriptor-indexing/update-after-bind features and limits, and the runtime reports no graphics device / no swapchain.
 
-## Non-negotiable safety rules
+## Non-negotiable rules
 
-- Do not advertise unsupported Vulkan features or inflate physical-device limits.
-- Do not reduce the global profile for other GPUs. The A05 path must be device-capability-driven and isolated.
-- Keep the existing CPU path available as a fallback.
-- Do not claim hardware acceleration until an on-device render test confirms it.
-- Preserve the existing signing identity for APK updates.
+- Never advertise unsupported Vulkan features or inflate physical-device limits.
+- Never weaken the default profile for other GPUs.
+- Keep the existing CPU fallback.
+- Preserve the existing APK signing identity.
+- Do not call GPU acceleration successful until an A05 device test confirms a Vulkan device, swapchain and rendered frames.
 
-## Why descriptor counts alone are not enough
+## Confirmed source architecture
 
-The pinned metal2vulkan runtime uses identity resource IDs. A texture or sampler ID is computed on the guest as `index | word << 32`; shaders use the low word directly to index descriptor arrays. Texture IDs are also carried in argument buffers and pushed slot values. The runtime currently assumes large fixed arrays and descriptor-indexing/update-after-bind semantics.
+The current pinned metal2vulkan runtime uses a fixed descriptor-array layout. Its arrays are not just a tunable texture count:
 
-Therefore, shrinking the descriptor arrays without changing ID allocation and shader lowering would make valid guest IDs index the wrong descriptor or exceed the Vulkan layout. A safe small-device profile needs a coordinated change across:
+- Sampled images: 65,536 base elements plus 65,536 feedback elements.
+- Storage images: 65,536 base elements plus level-view runs.
+- Three sampler arrays: 4,000 guest-visible indices each plus internal LOD-variant elements.
+- Uniform and storage texel-buffer arrays: 65,536 elements each.
+- The arrays assume partially-bound and update-after-bind behavior; descriptor writes are synchronized under the grants lock.
 
-1. Runtime resource-ID allocation/grants and descriptor-array capacities.
-2. Guest-side resource-ID generation and lifetime/reuse rules.
-3. Shader lowering so guest IDs resolve to bounded device slots without requiring unsupported non-uniform descriptor indexing.
-4. Descriptor update timing and synchronization, since the A05 may not support update-after-bind.
-5. Capability checks and feature-specific fallbacks for operations the device cannot implement.
+The runtime's `ResourceId` is `index | word << 32`. Shader-side indexing consumes the low-word index directly. The runtime grants index ranges; the guest's Metal layer chooses resource indices. This is an identity mapping, not an internal compact-slot indirection.
 
-## Implementation sequence
+The reims-vgpu platform adds another allocation layer:
 
-1. Map the exact pinned source and guest/runtime boundary used by this repository.
-2. Prototype a bounded texture/sampler slot allocator with explicit guest-ID-to-device-slot mapping. Keep the current identity path unchanged for capable GPUs.
-3. Add a shader path that uses only capabilities actually reported by the A05; if a safe path cannot be generated for a shader, refuse that pipeline and use the existing fallback rather than executing undefined Vulkan behavior.
-4. Make descriptor writes obey the device's actual update and synchronization capabilities.
-5. Add unit tests for ID reuse, stale IDs, argument-buffer IDs, slot IDs, nil resources, and in-flight resource retirement.
-6. Add an A05 hardware smoke test that confirms a Vulkan physical device, device creation, swapchain creation, and rendered frames. Only then enable the profile by default for this device.
+- Guest-reserved resource indices are honored for textures/views and sampler states.
+- Textures without a guest-reserved index can receive a platform-owned index.
+- Platform-owned indices are selected from the highest available index and are only recycled after command buffers that could still reference them have completed.
+- Resource IDs are copied into argument buffers and are consumed by shader slots; they are not confined to one simple texture-binding call.
 
-## Current blockers from the A05 logs
+This means a small descriptor array cannot safely be introduced by changing only `TEXTURES`, `SAMPLERS`, or the device's grant range. A guest-visible index may be larger than the compact descriptor capacity, and argument-buffer IDs / pushed IDs would still refer to the original index.
 
-- Runtime descriptor arrays / partially-bound descriptors / update-after-bind descriptor features are missing.
-- Sampled-image and storage-image non-uniform indexing features are missing.
-- Texel-buffer descriptor indexing features are missing.
-- Several required limits are below the runtime floor, including update-after-bind descriptor counts and compute workgroup limits.
-- The current PanVK attempt also fails the runtime floor. The Qualcomm Turnip/Freedreno path is not suitable for this Mali GPU.
+## A05 profile architecture
+
+The safe design is a separate, capability-derived small-device profile with these stages:
+
+1. **Profile selection:** derive the profile from actual Vulkan feature and limit queries, not spoofed model strings or a device-name allowlist. Keep the existing full profile for capable GPUs.
+2. **Compact resource handles:** introduce a guest-ID-to-runtime-slot mapping. The mapping must cover normal texture IDs, texture views, sampler IDs, argument-buffer contents, pushed texture slots, and resource replacement/retarget operations.
+3. **Lifetime correctness:** do not recycle a compact slot until every command buffer that may reference it has retired. Preserve nil/stale-ID behavior without out-of-bounds descriptor reads.
+4. **Shader lowering:** rewrite all resource-ID consumers to resolve through the compact mapping, or use a bounded binding strategy that avoids the missing non-uniform descriptor-indexing features. This must be validated for both compute and render shaders.
+5. **Descriptor synchronization:** avoid update-after-bind and partially-bound assumptions on the A05 path. Use descriptor sets/pools or per-submission snapshots whose updates happen only when no in-flight work can observe them.
+6. **Feature fallbacks:** individually gate unsupported shader and pipeline operations. Refuse an unsupported pipeline cleanly rather than pretending the feature exists.
+7. **Tests:** exercise guest-reserved high indices, platform-owned indices, views, argument buffers, sampler variants, nil IDs, stale IDs, ID reuse, in-flight command buffers, and concurrent descriptor writes.
+
+## Current blockers from A05 logs
+
+- Missing runtime descriptor arrays and partially-bound descriptor support.
+- Missing update-after-bind descriptor features for sampled/storage images and texel buffers.
+- Missing sampled/storage image and texel-buffer non-uniform indexing features.
+- Required descriptor update-after-bind limits are far above the Mali-G52 reported limits.
+- Compute workgroup limits are also below the runtime floor.
+- The attempted PanVK path still fails the same runtime floor. Qualcomm Turnip/Freedreno is not the appropriate driver for this Mali GPU.
+
+## Why the next code change is not a one-line index cap
+
+The guest-facing resource reservation API and the runtime's fixed arrays currently share the same identity index. The platform also intentionally delays index reuse until GPU work retires. A compact map must therefore be threaded through guest allocation, runtime ownership, argument-buffer encoding, shader lowering and resource retirement together. Changing only the array lengths would introduce incorrect resource selection or out-of-bounds descriptor access.
+
+## Implementation order
+
+1. Add a profile object carrying actual per-device descriptor capacities and feature routes.
+2. Make descriptor layout creation and grant validation consume that profile, while retaining the full-size defaults.
+3. Prototype a compact allocator and tests in isolation; do not connect it to production rendering yet.
+4. Trace every guest-ID path and implement the mapping end-to-end.
+5. Add a shader route that does not rely on missing descriptor-indexing features.
+6. Add a descriptor update strategy valid without update-after-bind.
+7. Run unit/conformance tests and build the A05 runtime.
+8. Test on the Galaxy A05. Enable the profile only after device, swapchain and frame-render checks pass.
 
 ## Acceptance criteria
 
-- Existing capable-device profile remains byte-for-byte behaviorally unchanged.
+- Existing capable-device behavior remains unchanged.
 - No Vulkan feature or limit is spoofed.
-- Tests cover compact-ID mapping, descriptor bounds, stale/recycled IDs, and command-buffer retirement.
-- On the Galaxy A05, logs show a real Vulkan device and swapchain, followed by successful rendered frames; a loaded driver library alone is not sufficient evidence.
+- All resource-ID paths are covered by tests.
+- Descriptor writes and slot reuse are safe with in-flight work.
+- A05 logs confirm a real Vulkan device, swapchain and rendered frames.
+- Failure to meet a capability results in a safe fallback/refusal, not a crash or false GPU-success report.
