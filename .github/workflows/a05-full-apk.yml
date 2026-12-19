@@ -383,6 +383,9 @@ jobs:
           key: ${{ steps.driver.outputs.cache-primary-key }}
 
 
+      - name: Isolate test APK identity
+        run: python3 a05-patches/patches/a05-test-package.py
+
       - name: APK
         id: apk
         run: |
