@@ -260,7 +260,9 @@ jobs:
             test -f a05-patches/patches/metal2vulkan/series
             while IFS= read -r patch || [ -n "$patch" ]; do
               [ -n "$patch" ] || continue
-              case "$patch" in *..*|/*) echo "::error::Unsafe metal2vulkan patch path: $patch"; exit 1;; esac
+              if [ "$patch" = "." ] || [ "$patch" = ".." ] || [ "$patch" != "$(basename "$patch")" ]; then
+                echo "::error::Unsafe metal2vulkan patch path: $patch"; exit 1
+              fi
               test -s "a05-patches/patches/metal2vulkan/$patch"
               cp "a05-patches/patches/metal2vulkan/$patch" "gpu/patches/metal2vulkan/$patch"
               grep -Fxq "$patch" gpu/patches/metal2vulkan/series || echo "$patch" >> gpu/patches/metal2vulkan/series
