@@ -92,16 +92,16 @@ Therefore a new runtime patch cannot simply be added under this repository's
 `gpu/patches/`: that directory does not exist here and is not copied into the
 upstream checkout.
 
-A05-specific runtime patches must be stored in this repository (under `patches/`)
-and explicitly applied by `.github/workflows/a05-full-apk.yml` to
-`work/src/metal2vulkan` after the pinned sources are prepared, or the workflow must
-construct the upstream patch-series directory before calling the source script.
-The first option is the smaller integration change, but the patch must be generated
-against the exact pinned commit and applied with `git apply --check` before it is
-enabled in the build.
+The workflow now supports an A05-owned patch series at
+`patches/metal2vulkan/series`. Before invoking `scripts/gpu-sources.sh`, it copies
+those listed patches into the upstream `gpu/patches/metal2vulkan/` series so the
+upstream source manager applies them against the pinned base commit. The GPU source
+and built-library cache keys include this A05 overlay, so changing a patch invalidates
+the corresponding caches. Keep patch filenames as plain filenames (no subdirectories).
 
-No such runtime patch is included yet. In particular, no change that merely removes
-the floor checks is acceptable: `arrays.rs` and `pipeline/link.rs` still create
-descriptor layouts using the unsupported descriptor-indexing flags. The A05 fallback
-must replace that descriptor strategy and its shader indexing before the device can
-be admitted safely.
+The overlay mechanism is now wired, but the A05 runtime patch series is still empty.
+No GPU compatibility change or acceleration is claimed. In particular, merely removing
+the floor checks is unacceptable: `arrays.rs` and `pipeline/link.rs` still create
+descriptor layouts using unsupported descriptor-indexing flags. The A05 fallback must
+replace that descriptor strategy and its shader indexing before the device can be
+admitted safely.
